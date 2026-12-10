@@ -409,6 +409,30 @@ function postPage(shell, post) {
   });
 }
 
+/* 소식 글을 검색엔진에 알리는 RSS(새 글 알림장). 최근 글 10개의 본문 전체를 담습니다. 예시 글은 뺍니다. */
+function rssFeed(posts) {
+  const items = posts.filter((p) => !/^예시 글/.test(p.title)).slice(0, 10);
+  if (!SITE_URL || !items.length) return '';
+  const cdata = (t) => '<![CDATA[' + String(t).replace(/]]>/g, ']]]]><![CDATA[>') + ']]>';
+  const entry = (post) => {
+    const url = absUrl(post.path);
+    const kept = warnings.length;
+    let body = (post.imageInfo ? '<p><img src="' + esc(imgSrc(post.imageInfo, SITE_URL + '/')) + '" alt=""></p>\n' : '')
+      + markdown(post.body, { prefix: SITE_URL + '/', fileName: post.fileName });
+    warnings.length = kept;                         // 글 페이지를 만들 때 이미 알린 내용이라 다시 알리지 않음
+    body = body.replace(/href="([^"]+)"/g, (all, href) => {
+      if (/^(https?:|tel:|mailto:)/i.test(href)) return all;
+      try { return 'href="' + esc(new URL(href.replace(/&amp;/g, '&'), url).href) + '"'; } catch (e) { return all; }
+    });
+    return '  <item>\n    <title>' + esc(post.title) + '</title>\n    <link>' + esc(url) + '</link>\n    <guid isPermaLink="true">' + esc(url) + '</guid>\n'
+      + (post.date ? '    <pubDate>' + new Date(post.date + 'T09:00:00+09:00').toUTCString() + '</pubDate>\n' : '')
+      + (post.category ? '    <category>' + esc(post.category) + '</category>\n' : '')
+      + '    <description>' + cdata(body) + '</description>\n  </item>';
+  };
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n<channel>\n  <title>' + esc(CONFIG.siteName + ' ' + CONFIG.newsLabel) + '</title>\n  <link>' + esc(absUrl('news.html')) + '</link>\n  <description>' + esc(CONFIG.newsLead) + '</description>\n  <language>ko</language>\n'
+    + items.map(entry).join('\n') + '\n</channel>\n</rss>\n';
+}
+
 /* ----------------------------------------------------------
    실행
    ---------------------------------------------------------- */
@@ -485,6 +509,10 @@ function build() {
     + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
     + urls.map((u) => '  <url>\n    <loc>' + esc(u.loc) + '</loc>\n' + (u.lastmod ? '    <lastmod>' + u.lastmod + '</lastmod>\n' : '') + '  </url>').join('\n')
     + '\n</urlset>\n');
+
+  /* 5-2. rss.xml: 공개 주소와 글이 있을 때만 만듦 */
+  const rss = rssFeed(posts);
+  if (rss) fs.writeFileSync(path.join(OUT, 'rss.xml'), rss);
 
   /* 6. robots.txt: 공개 주소가 있으면 sitemap 위치를 적어 줌 */
   const robotsFile = path.join(OUT, 'robots.txt');
